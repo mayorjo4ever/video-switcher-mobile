@@ -1,71 +1,91 @@
-export type SignalMessage =
-  | { type: 'join'; code: string; role: 'sender' }
-  | { type: 'joined' }
-  | { type: 'offer'; sdp: string }
-  | { type: 'answer'; sdp: string }
-  | { type: 'ice-candidate'; candidate: unknown }
-  | { type: 'peer-left' }
-  | { type: 'error'; message: string };
+export interface SignalMessage {
+  type: 'join' | 'joined' | 'offer' | 'answer' | 'candidate' | 'peer-left' | 'error';
+  code?: string;
+  sdp?: string;
+  candidate?: RTCIceCandidateInit;
+  message?: string;
+}
 
-/**
- * Thin wrapper around a WebSocket to the desktop app's local signaling
- * server. The desktop shows a QR code with { ip, port, code } - scanning it
- * gives us everything needed to connect here. Pairing code just confirms
- * we're joining the right session on that server (desktop may host more
- * than one pending pairing at once).
- */
 export class SignalingClient {
   private ws: WebSocket | null = null;
-  private onMessageCb: ((msg: SignalMessage) => void) | null = null;
-  private onOpenCb: (() => void) | null = null;
-  private onCloseCb: (() => void) | null = null;
+  private onMessageCallback: ((msg: SignalMessage) => void) | null = null;
+  private onErrorCallback: ((err: Event) => void) | null = null;
+  private onCloseCallback: (() => void) | null = null;
 
-  connect(ip: string, port: number, code: string): void {
-    this.ws = new WebSocket(`ws://${ip}:${port}`);
-
-    this.ws.onopen = () => {
-      this.send({ type: 'join', code, role: 'sender' });
-      this.onOpenCb?.();
-    };
-
-    this.ws.onmessage = (event) => {
+  connect(serverUrl: string, pairingCode: string): Promise<void> {
+    return new Promise((resolve, reject) => {
       try {
-        const msg = JSON.parse(event.data) as SignalMessage;
-        this.onMessageCb?.(msg);
+        // Ensure ws:// protocol scheme
+        let formattedUrl = serverUrl.trim();
+        if (formattedUrl.startsWith('http://')) {
+          formattedUrl = formattedUrl.replace('http://', 'ws://');
+        } else if (!formattedUrl.startsWith('ws://') && !formattedUrl.startsWith('wss://')) {
+          formattedUrl = `ws://${formattedUrl}`;
+        }
+
+        console.log(`[SignalingClient] Connecting to ${formattedUrl}...`);
+        this.ws = new WebSocket(formattedUrl);
+
+        this.ws.onopen = () => {
+          console.log('[SignalingClient] Connected via WebSocket. Sending join request...');
+          // Immediately register with pairing code
+          this.send({
+            type: 'join',
+            code: pairingCode
+          });
+          resolve();
+        };
+
+        this.ws.onmessage = (event) => {
+          try {
+            const data: SignalMessage = JSON.parse(event.data);
+            console.log(`[SignalingClient] Received message:`, data.type);
+            this.onMessageCallback?.(data);
+          } catch (e) {
+            console.error('[SignalingClient] Error parsing incoming message:', e);
+          }
+        };
+
+        this.ws.onerror = (err) => {
+          console.error('[SignalingClient] WebSocket Error:', err);
+          this.onErrorCallback?.(err);
+          reject(err);
+        };
+
+        this.ws.onclose = () => {
+          console.log('[SignalingClient] Connection closed.');
+          this.onCloseCallback?.();
+        };
       } catch (err) {
-        console.warn('Failed to parse signaling message', err);
+        reject(err);
       }
-    };
-
-    this.ws.onclose = () => {
-      this.onCloseCb?.();
-    };
-
-    this.ws.onerror = (err) => {
-      console.warn('Signaling socket error', err);
-    };
+    });
   }
 
-  send(msg: SignalMessage): void {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(msg));
+  send(message: SignalMessage) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(message));
+    } else {
+      console.warn('[SignalingClient] Cannot send, WebSocket is not open.');
     }
   }
 
-  onMessage(cb: (msg: SignalMessage) => void): void {
-    this.onMessageCb = cb;
+  onMessage(cb: (msg: SignalMessage) => void) {
+    this.onMessageCallback = cb;
   }
 
-  onOpen(cb: () => void): void {
-    this.onOpenCb = cb;
+  onError(cb: (err: Event) => void) {
+    this.onErrorCallback = cb;
   }
 
-  onClose(cb: () => void): void {
-    this.onCloseCb = cb;
+  onClose(cb: () => void) {
+    this.onCloseCallback = cb;
   }
 
-  disconnect(): void {
-    this.ws?.close();
-    this.ws = null;
+  disconnect() {
+    if (this.ws) {
+      this.ws.close();
+      this.ws = null;
+    }
   }
 }

@@ -1,55 +1,91 @@
-import { useState } from 'react';
-import { StyleSheet, Text, View, Alert } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, Text, View, Button, Alert, ActivityIndicator } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-
-export interface PairingInfo {
-  ip: string;
-  port: number;
-  code: string;
-}
+import { SignalingClient } from '../lib/signaling';
 
 interface PairScreenProps {
-  onPaired: (info: PairingInfo) => void;
+  onPairSuccess: (client: SignalingClient, code: string) => void;
 }
 
-function parsePairingPayload(raw: string): PairingInfo | null {
-  try {
-    const data = JSON.parse(raw);
-    if (typeof data.ip === 'string' && typeof data.port === 'number' && typeof data.code === 'string') {
-      return { ip: data.ip, port: data.port, code: data.code };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export function PairScreen({ onPaired }: PairScreenProps) {
+export const PairScreen: React.FC<PairScreenProps> = ({ onPairSuccess }) => {
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
+  const [loading, setLoading] = useState(false);
 
-  const handleScan = ({ data }: { data: string }) => {
-    if (scanned) return;
-    const pairing = parsePairingPayload(data);
-    if (!pairing) {
-      Alert.alert('Invalid QR code', 'This doesn\'t look like a pairing code from the desktop app.');
-      return;
+  useEffect(() => {
+    if (!permission) {
+      requestPermission();
     }
+  }, [permission]);
+
+  const handleBarCodeScanned = async ({ data }: { data: string }) => {
+    if (scanned || loading) return;
     setScanned(true);
-    onPaired(pairing);
+    setLoading(true);
+
+    try {
+      console.log('[PairScreen] Scanned raw QR data:', data);
+
+      let targetIp = '';
+      let targetPort = 8080;
+      let pairingCode = '';
+
+      if (data.trim().startsWith('{')) {
+        const parsed = JSON.parse(data);
+        targetIp = parsed.ip;
+        targetPort = parsed.port || 8080;
+        pairingCode = parsed.code;
+      } else if (data.includes('|')) {
+        const parts = data.split('|');
+        targetIp = parts[0];
+        pairingCode = parts[1];
+      } else {
+        throw new Error('Unrecognized QR Code format');
+      }
+
+      const wsUrl = `ws://${targetIp}:${targetPort}`;
+      console.log(`[PairScreen] Target WS URL: ${wsUrl}, Code: ${pairingCode}`);
+
+      const client = new SignalingClient();
+
+      client.onMessage((msg) => {
+        if (msg.type === 'joined') {
+          console.log('[PairScreen] Desktop accepted pairing code!');
+          setLoading(false);
+          onPairSuccess(client, pairingCode);
+        } else if (msg.type === 'error') {
+          setLoading(false);
+          Alert.alert('Pairing Failed', msg.message || 'Invalid code');
+          setScanned(false);
+        }
+      });
+
+      await client.connect(wsUrl, pairingCode);
+
+    } catch (err: any) {
+      console.error('[PairScreen] Connection error:', err);
+      setLoading(false);
+      Alert.alert('Connection Error', err.message || 'Could not connect to desktop server');
+      setScanned(false);
+    }
   };
 
   if (!permission) {
-    return <View style={styles.center} />;
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#0000ff" />
+        <Text style={{ marginTop: 10 }}>Requesting camera permissions...</Text>
+      </View>
+    );
   }
 
   if (!permission.granted) {
     return (
       <View style={styles.center}>
-        <Text style={styles.text}>Camera access is needed to scan the pairing code.</Text>
-        <Text style={styles.link} onPress={requestPermission}>
-          Grant camera access
+        <Text style={{ textAlign: 'center', marginBottom: 20 }}>
+          Camera access is required to scan the desktop QR code.
         </Text>
+        <Button onPress={requestPermission} title="Grant Camera Permission" />
       </View>
     );
   }
@@ -58,35 +94,55 @@ export function PairScreen({ onPaired }: PairScreenProps) {
     <View style={styles.container}>
       <CameraView
         style={StyleSheet.absoluteFill}
-        facing="back"
-        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-        onBarcodeScanned={scanned ? undefined : handleScan}
+        onBarcodeScanned={scanned ? undefined : handleBarCodeScanned}
+        barcodeScannerSettings={{
+          barcodeTypes: ['qr'],
+        }}
       />
-      <View style={styles.overlay}>
-        <View style={styles.scanBox} />
-        <Text style={styles.hint}>
-          Scan the pairing QR code shown in the desktop app
-        </Text>
-      </View>
+      
+      {!scanned && !loading && (
+        <View style={styles.instructionOverlay} pointerEvents="none">
+          <View style={styles.scanBox} />
+          <Text style={styles.hint}>Scan the pairing QR code shown in the desktop app</Text>
+        </View>
+      )}
+
+      {loading && (
+        <View style={styles.overlay}>
+          <ActivityIndicator size="large" color="#ffffff" />
+          <Text style={styles.overlayText}>Connecting to Desktop...</Text>
+        </View>
+      )}
+
+      {scanned && !loading && (
+        <View style={styles.buttonContainer}>
+          <Button title="Tap to Scan Again" onPress={() => setScanned(false)} />
+        </View>
+      )}
     </View>
   );
-}
+};
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#000' },
+  container: {
+    flex: 1,
+  },
   center: {
     flex: 1,
-    alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
-    backgroundColor: '#121212',
+    alignItems: 'center',
+    padding: 20,
   },
-  text: { color: '#eaeaea', textAlign: 'center', marginBottom: 12 },
-  link: { color: '#4caf50', fontWeight: '600' },
-  overlay: {
+  buttonContainer: {
+    position: 'absolute',
+    bottom: 40,
+    left: 20,
+    right: 20,
+  },
+  instructionOverlay: {
     ...StyleSheet.absoluteFill,
-    alignItems: 'center',
     justifyContent: 'center',
+    alignItems: 'center',
   },
   scanBox: {
     width: 240,
@@ -102,5 +158,20 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: 'center',
     paddingHorizontal: 32,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  overlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  overlayText: {
+    color: '#ffffff',
+    marginTop: 15,
+    fontSize: 16,
+    fontWeight: 'bold',
   },
 });

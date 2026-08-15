@@ -1,41 +1,45 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity } from 'react-native';
 import { RTCView, type MediaStream } from 'react-native-webrtc';
-import { WebRTCSender, type ConnectionStatus } from '../lib/webrtcSender';
-import type { PairingInfo } from './PairScreen';
+import { WebRTCSender, type ConnectionStatus, type WebRTCDiagnostics } from '../lib/webrtcSender';
+import type { SignalingClient } from '../lib/signaling';
 
 interface StreamScreenProps {
-  pairing: PairingInfo;
+  /** Already connected and already joined - PairScreen confirmed the
+   * 'joined' ack before handing this off. */
+  signalingClient: SignalingClient;
+  pairingCode: string;
   onDisconnect: () => void;
 }
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
   idle: 'Idle',
-  'connecting-signal': 'Connecting…',
-  'waiting-for-peer': 'Waiting for desktop…',
   negotiating: 'Negotiating…',
   connected: 'Live',
   disconnected: 'Disconnected',
+  timeout: 'Could not reach desktop',
   error: 'Connection error',
 };
 
-export function StreamScreen({ pairing, onDisconnect }: StreamScreenProps) {
+export function StreamScreen({ signalingClient, pairingCode, onDisconnect }: StreamScreenProps) {
   const senderRef = useRef<WebRTCSender | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>('idle');
+  const [diag, setDiag] = useState<WebRTCDiagnostics | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
 
   useEffect(() => {
     const sender = new WebRTCSender();
     senderRef.current = sender;
     sender.onStatusChange(setStatus);
+    sender.onDiagnostics(setDiag);
     sender.onLocalStreamReady(setLocalStream);
-    sender.start(pairing.ip, pairing.port, pairing.code);
+    sender.start(signalingClient, pairingCode);
 
     return () => {
       sender.stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pairing]);
+  }, [signalingClient, pairingCode]);
 
   const handleStop = () => {
     senderRef.current?.stop();
@@ -45,6 +49,8 @@ export function StreamScreen({ pairing, onDisconnect }: StreamScreenProps) {
   const handleFlip = () => {
     senderRef.current?.switchCamera();
   };
+
+  const showDiagnostics = status !== 'connected' && status !== 'idle';
 
   return (
     <View style={styles.container}>
@@ -60,6 +66,28 @@ export function StreamScreen({ pairing, onDisconnect }: StreamScreenProps) {
         <View style={[styles.statusDot, status === 'connected' && styles.statusDotLive]} />
         <Text style={styles.statusText}>{STATUS_LABEL[status]}</Text>
       </View>
+
+      {status === 'timeout' && (
+        <View style={styles.hintBanner}>
+          <Text style={styles.hintText}>
+            Couldn't reach the desktop app. Make sure both devices are on the same Wi-Fi network
+            (not a guest network) and that the desktop's firewall allows the app through.
+          </Text>
+        </View>
+      )}
+
+      {showDiagnostics && diag && (
+        <View style={styles.diagBox}>
+          <Text style={styles.diagText}>
+            ICE: {diag.iceConnectionState} · gathering: {diag.iceGatheringState}
+          </Text>
+          <Text style={styles.diagText}>signaling: {diag.signalingState}</Text>
+          <Text style={styles.diagText}>
+            candidates local {diag.localCandidateCount} / remote {diag.remoteCandidateCount}
+          </Text>
+          {diag.lastError && <Text style={[styles.diagText, styles.diagError]}>{diag.lastError}</Text>}
+        </View>
+      )}
 
       <View style={styles.controls}>
         <TouchableOpacity style={styles.controlButton} onPress={handleFlip}>
@@ -97,6 +125,28 @@ const styles = StyleSheet.create({
   },
   statusDotLive: { backgroundColor: '#4caf50' },
   statusText: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  hintBanner: {
+    position: 'absolute',
+    top: 100,
+    left: 24,
+    right: 24,
+    backgroundColor: 'rgba(120,30,30,0.85)',
+    borderRadius: 12,
+    padding: 14,
+  },
+  hintText: { color: '#fff', fontSize: 13, textAlign: 'center', lineHeight: 18 },
+  diagBox: {
+    position: 'absolute',
+    top: 100,
+    left: 16,
+    right: 16,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    borderRadius: 10,
+    padding: 10,
+    gap: 2,
+  },
+  diagText: { color: '#aaa', fontSize: 11, fontFamily: 'monospace' },
+  diagError: { color: '#e57373' },
   controls: {
     position: 'absolute',
     bottom: 40,
