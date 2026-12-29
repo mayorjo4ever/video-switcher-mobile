@@ -2,7 +2,7 @@
   "expo": {
     "name": "video-switcher-mobile",
     "slug": "video-switcher-mobile",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -22,7 +22,8 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": ["CAMERA", "RECORD_AUDIO"],
-      "package": "com.mayorjo4ever.videoswitchermobile"
+      "package": "com.mayorjo4ever.videoswitchermobile",
+      "versionCode": 2
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -36,7 +37,8 @@
         }
       ],
       "@config-plugins/react-native-webrtc",
-      "./plugins/withLocalNetworkAccess"
+      "./plugins/withLocalNetworkAccess",
+      "./plugins/withSensorOrientation"
     ]
   }
 }

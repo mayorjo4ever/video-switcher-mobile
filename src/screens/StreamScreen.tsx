@@ -91,7 +91,7 @@ export function StreamScreen({ signalingClient, onDisconnect }: StreamScreenProp
 
       {status === 'connected' && height > width && (
         <Text style={styles.rotateHint}>
-          Turn the phone sideways to fill the screen. If the picture does not turn, switch on auto-rotate.
+          Turn the phone sideways to fill the screen on the computer.
         </Text>
       )}
 
