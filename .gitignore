@@ -10,6 +10,9 @@ web-build/
 # (android/ is committed: it is what gets built)
 ios/
 
+# native build output of our own modules
+modules/*/android/build/
+
 # logs
 *.log
 npm-debug.log*

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState, StyleSheet, Text, View, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { Alert, AppState, StyleSheet, Text, View, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import { RTCView, type MediaStream } from 'react-native-webrtc';
+import { canControlLight } from '../lib/cameraLight';
 import { WebRTCSender, type ConnectionStatus, type WebRTCDiagnostics } from '../lib/webrtcSender';
 import type { SignalingClient } from '../lib/signaling';
 
@@ -33,6 +34,8 @@ export function StreamScreen({ signalingClient, onDisconnect }: StreamScreenProp
   const [status, setStatus] = useState<ConnectionStatus>('starting');
   const [diag, setDiag] = useState<WebRTCDiagnostics | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [frontCamera, setFrontCamera] = useState(false);
+  const [lightOn, setLightOn] = useState(false);
   const { width, height } = useWindowDimensions();
 
   // A locked screen would take the camera away in the middle of a service.
@@ -61,6 +64,22 @@ export function StreamScreen({ signalingClient, onDisconnect }: StreamScreenProp
       sender.stop();
     };
   }, [signalingClient]);
+
+  const flip = () => {
+    senderRef.current?.switchCamera();
+    setFrontCamera((front) => !front);
+    setLightOn(false);
+  };
+
+  const toggleLight = async () => {
+    const on = !lightOn;
+    try {
+      await senderRef.current?.setLight(on);
+      setLightOn(on);
+    } catch (err) {
+      Alert.alert('Light not available', err instanceof Error ? err.message : String(err));
+    }
+  };
 
   const isOver = status === 'ended' || status === 'error';
   const hint = HINT[status];
@@ -97,11 +116,18 @@ export function StreamScreen({ signalingClient, onDisconnect }: StreamScreenProp
 
       <View style={styles.controls}>
         {!isOver && (
-          <TouchableOpacity
-            style={styles.controlButton}
-            onPress={() => senderRef.current?.switchCamera()}
-          >
+          <TouchableOpacity style={styles.controlButton} onPress={flip}>
             <Text style={styles.controlText}>Flip</Text>
+          </TouchableOpacity>
+        )}
+        {!isOver && localStream && canControlLight && !frontCamera && (
+          <TouchableOpacity
+            style={[styles.controlButton, lightOn && styles.lightOnButton]}
+            onPress={toggleLight}
+          >
+            <Text style={[styles.controlText, lightOn && styles.lightOnText]}>
+              {lightOn ? 'Light on' : 'Light off'}
+            </Text>
           </TouchableOpacity>
         )}
         {/* Unmounting this screen stops the sender. */}
@@ -175,6 +201,8 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 24,
   },
+  lightOnButton: { backgroundColor: '#ffd54f' },
+  lightOnText: { color: '#222' },
   stopButton: { backgroundColor: 'rgba(200,50,50,0.85)' },
   controlText: { color: '#fff', fontWeight: '600' },
 });

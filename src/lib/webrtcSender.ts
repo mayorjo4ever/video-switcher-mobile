@@ -5,6 +5,7 @@ import {
   RTCIceCandidate,
   RTCSessionDescription,
 } from 'react-native-webrtc';
+import { setCameraLight } from './cameraLight';
 import { PairingRejectedError, SignalingClient, type SignalMessage } from './signaling';
 
 export type ConnectionStatus =
@@ -57,6 +58,7 @@ export class WebRTCSender {
   private facingMode: 'user' | 'environment' = 'environment';
   private finished = false;
   private restartingCamera = false;
+  private lightOn = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private attemptTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -108,9 +110,18 @@ export class WebRTCSender {
     await this.connectPeer();
   }
 
+  /** Rejects if this camera has no light. */
+  async setLight(on: boolean): Promise<void> {
+    if (!this.videoTrack) return;
+    await setCameraLight(this.videoTrack.id, on);
+    this.lightOn = on;
+  }
+
+  /** The other camera always starts with the light off. */
   switchCamera(): void {
     const previous = this.facingMode;
     this.facingMode = previous === 'environment' ? 'user' : 'environment';
+    this.lightOn = false;
     this.videoTrack?.applyConstraints(videoConstraints(this.facingMode) as any).catch((err: unknown) => {
       console.warn('Could not switch camera:', err);
       this.facingMode = previous;
@@ -138,6 +149,7 @@ export class WebRTCSender {
       this.videoTrack = track;
       await this.videoSender?.replaceTrack(track);
       this.onLocalStream?.(fresh);
+      if (this.lightOn) await setCameraLight(track.id, true);
     } catch (err) {
       console.warn('Could not restart the camera:', err);
     } finally {

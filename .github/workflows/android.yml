@@ -27,11 +27,16 @@ jobs:
       # arm for phones, x86_64 for the emulator in the install job below.
       - name: Build APK
         working-directory: android
-        run: bash gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
+        run: bash gradlew assembleRelease :camera-light:assembleReleaseAndroidTest --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
       - uses: actions/upload-artifact@v4
         with:
           name: video-switcher-camera-android
           path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camera-light-test
+          path: modules/camera-light/android/build/outputs/apk/androidTest/release/*.apk
           if-no-files-found: error
 
   # Installs the finished APK on clean Android systems and opens it, so a file
@@ -51,6 +56,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: video-switcher-camera-android
+      - uses: actions/download-artifact@v4
+        with:
+          name: camera-light-test
+          path: camera-light-test
       - name: Allow the emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -61,4 +70,7 @@ jobs:
           api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
-          script: bash .github/scripts/check-install.sh app-release.apk
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
+          script: |
+            bash .github/scripts/check-install.sh app-release.apk
+            bash .github/scripts/check-camera-light.sh camera-light-test/*.apk

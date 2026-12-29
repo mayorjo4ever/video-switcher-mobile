@@ -1,0 +1,27 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.cameralight'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.cameralight"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+  }
+  // Test what ships, and reuse the libraries already built for the APK.
+  testBuildType "release"
+}
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+  implementation project(':react-native-webrtc')
+
+  androidTestImplementation "junit:junit:4.13.2"
+  androidTestImplementation "androidx.test:runner:1.6.2"
+  androidTestImplementation "androidx.test:rules:1.6.1"
+}
