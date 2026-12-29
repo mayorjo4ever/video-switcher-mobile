@@ -5,6 +5,7 @@ import android.hardware.camera2.CameraCharacteristics
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.oney.WebRTCModule.WebRTCModule
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -15,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
 import org.webrtc.CapturerObserver
 import org.webrtc.EglBase
 import org.webrtc.PeerConnectionFactory
@@ -33,9 +35,17 @@ class CameraLightTest {
     PeerConnectionFactory.initialize(
       PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions()
     )
+    val log = CopyOnWriteArrayList<String>()
     val cameras = Camera2Enumerator(context)
     val name = cameras.deviceNames.first { cameras.isBackFacing(it) }
-    val capturer = cameras.createCapturer(name, null)
+    val capturer = cameras.createCapturer(name, object : CameraVideoCapturer.CameraEventsHandler {
+      override fun onCameraError(error: String) { log.add("error: $error") }
+      override fun onCameraDisconnected() { log.add("disconnected") }
+      override fun onCameraFreezed(error: String) { log.add("frozen: $error") }
+      override fun onCameraOpening(camera: String) { log.add("opening $camera") }
+      override fun onFirstFrameAvailable() { log.add("first frame") }
+      override fun onCameraClosed() { log.add("closed") }
+    })
     val egl = EglBase.create()
     val helper = SurfaceTextureHelper.create("light-test", egl.eglBaseContext)
     val frames = AtomicInteger()
@@ -61,7 +71,8 @@ class CameraLightTest {
       assertTrue("before the camera opens", set(true, true) is CameraNotReadyException)
 
       capturer.startCapture(1280, 720, 30)
-      assertTrue("no video", firstFrames.await(20, TimeUnit.SECONDS))
+      val gotVideo = firstFrames.await(20, TimeUnit.SECONDS)
+      assertTrue("no video, camera said $log", gotVideo)
 
       val manager = context.getSystemService(android.hardware.camera2.CameraManager::class.java)
       val hasLight =
