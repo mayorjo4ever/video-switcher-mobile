@@ -1,31 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity } from 'react-native';
+import { AppState, StyleSheet, Text, View, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { useKeepAwake } from 'expo-keep-awake';
 import { RTCView, type MediaStream } from 'react-native-webrtc';
 import { WebRTCSender, type ConnectionStatus, type WebRTCDiagnostics } from '../lib/webrtcSender';
 import type { SignalingClient } from '../lib/signaling';
 
 interface StreamScreenProps {
-  /** Already connected and already joined - PairScreen confirmed the
-   * 'joined' ack before handing this off. */
+  /** Already connected, and the desktop has accepted its pairing code. */
   signalingClient: SignalingClient;
-  pairingCode: string;
   onDisconnect: () => void;
 }
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
-  idle: 'Idle',
-  negotiating: 'Negotiating…',
+  starting: 'Starting camera…',
+  negotiating: 'Connecting…',
   connected: 'Live',
-  disconnected: 'Disconnected',
-  timeout: 'Could not reach desktop',
-  error: 'Connection error',
+  reconnecting: 'Reconnecting…',
+  ended: 'Ended by the desktop',
+  error: 'Camera not available',
 };
 
-export function StreamScreen({ signalingClient, pairingCode, onDisconnect }: StreamScreenProps) {
+const HINT: Partial<Record<ConnectionStatus, string>> = {
+  reconnecting:
+    'Trying to reach the desktop app again. Keep both devices on the same Wi-Fi network (not a guest network). ' +
+    'If this never connects, allow the app through the firewall on the PC.',
+  ended: 'Tap Scan again, then scan a new code from Add Phone on the desktop.',
+  error: 'Allow the camera and microphone for this app in your phone settings, then scan again.',
+};
+
+export function StreamScreen({ signalingClient, onDisconnect }: StreamScreenProps) {
   const senderRef = useRef<WebRTCSender | null>(null);
-  const [status, setStatus] = useState<ConnectionStatus>('idle');
+  const [status, setStatus] = useState<ConnectionStatus>('starting');
   const [diag, setDiag] = useState<WebRTCDiagnostics | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const { width, height } = useWindowDimensions();
+
+  // A locked screen would take the camera away in the middle of a service.
+  useKeepAwake();
 
   useEffect(() => {
     const sender = new WebRTCSender();
@@ -33,33 +44,31 @@ export function StreamScreen({ signalingClient, pairingCode, onDisconnect }: Str
     sender.onStatusChange(setStatus);
     sender.onDiagnostics(setDiag);
     sender.onLocalStreamReady(setLocalStream);
-    sender.start(signalingClient, pairingCode);
+    sender.start(signalingClient);
+
+    let wasInBackground = false;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background') {
+        wasInBackground = true;
+      } else if (state === 'active' && wasInBackground) {
+        wasInBackground = false;
+        sender.restartCamera();
+      }
+    });
 
     return () => {
+      subscription.remove();
       sender.stop();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signalingClient, pairingCode]);
+  }, [signalingClient]);
 
-  const handleStop = () => {
-    senderRef.current?.stop();
-    onDisconnect();
-  };
-
-  const handleFlip = () => {
-    senderRef.current?.switchCamera();
-  };
-
-  const showDiagnostics = status !== 'connected' && status !== 'idle';
+  const isOver = status === 'ended' || status === 'error';
+  const hint = HINT[status];
 
   return (
     <View style={styles.container}>
-      {localStream ? (
-        <RTCView streamURL={localStream.toURL()} style={StyleSheet.absoluteFill} objectFit="cover" />
-      ) : (
-        <View style={styles.center}>
-          <Text style={styles.text}>Starting camera…</Text>
-        </View>
+      {localStream && !isOver && (
+        <RTCView streamURL={localStream.toURL()} style={StyleSheet.absoluteFill} objectFit="contain" />
       )}
 
       <View style={styles.statusBar}>
@@ -67,34 +76,40 @@ export function StreamScreen({ signalingClient, pairingCode, onDisconnect }: Str
         <Text style={styles.statusText}>{STATUS_LABEL[status]}</Text>
       </View>
 
-      {status === 'timeout' && (
+      {hint && (
         <View style={styles.hintBanner}>
-          <Text style={styles.hintText}>
-            Couldn't reach the desktop app. Make sure both devices are on the same Wi-Fi network
-            (not a guest network) and that the desktop's firewall allows the app through.
-          </Text>
+          <Text style={styles.hintText}>{hint}</Text>
+          {diag && (
+            <Text style={styles.diagText}>
+              ICE {diag.iceConnectionState} · {diag.signalingState} · candidates{' '}
+              {diag.localCandidateCount}/{diag.remoteCandidateCount}
+              {diag.lastError ? `\n${diag.lastError}` : ''}
+            </Text>
+          )}
         </View>
       )}
 
-      {showDiagnostics && diag && (
-        <View style={styles.diagBox}>
-          <Text style={styles.diagText}>
-            ICE: {diag.iceConnectionState} · gathering: {diag.iceGatheringState}
-          </Text>
-          <Text style={styles.diagText}>signaling: {diag.signalingState}</Text>
-          <Text style={styles.diagText}>
-            candidates local {diag.localCandidateCount} / remote {diag.remoteCandidateCount}
-          </Text>
-          {diag.lastError && <Text style={[styles.diagText, styles.diagError]}>{diag.lastError}</Text>}
-        </View>
+      {status === 'connected' && height > width && (
+        <Text style={styles.rotateHint}>
+          Turn the phone sideways to fill the screen. If the picture does not turn, switch on auto-rotate.
+        </Text>
       )}
 
       <View style={styles.controls}>
-        <TouchableOpacity style={styles.controlButton} onPress={handleFlip}>
-          <Text style={styles.controlText}>Flip</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.controlButton, styles.stopButton]} onPress={handleStop}>
-          <Text style={styles.controlText}>Disconnect</Text>
+        {!isOver && (
+          <TouchableOpacity
+            style={styles.controlButton}
+            onPress={() => senderRef.current?.switchCamera()}
+          >
+            <Text style={styles.controlText}>Flip</Text>
+          </TouchableOpacity>
+        )}
+        {/* Unmounting this screen stops the sender. */}
+        <TouchableOpacity
+          style={[styles.controlButton, !isOver && styles.stopButton]}
+          onPress={onDisconnect}
+        >
+          <Text style={styles.controlText}>{isOver ? 'Scan again' : 'Disconnect'}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -103,8 +118,6 @@ export function StreamScreen({ signalingClient, pairingCode, onDisconnect }: Str
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  text: { color: '#eaeaea' },
   statusBar: {
     position: 'absolute',
     top: 48,
@@ -135,18 +148,18 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   hintText: { color: '#fff', fontSize: 13, textAlign: 'center', lineHeight: 18 },
-  diagBox: {
+  diagText: { color: '#ddb0b0', fontSize: 11, textAlign: 'center', marginTop: 8 },
+  rotateHint: {
     position: 'absolute',
-    top: 100,
-    left: 16,
-    right: 16,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    borderRadius: 10,
-    padding: 10,
-    gap: 2,
+    bottom: 104,
+    left: 24,
+    right: 24,
+    color: '#fff',
+    fontSize: 13,
+    textAlign: 'center',
+    textShadowColor: '#000',
+    textShadowRadius: 4,
   },
-  diagText: { color: '#aaa', fontSize: 11, fontFamily: 'monospace' },
-  diagError: { color: '#e57373' },
   controls: {
     position: 'absolute',
     bottom: 40,

@@ -5,24 +5,15 @@ import { PairScreen } from './src/screens/PairScreen';
 import { StreamScreen } from './src/screens/StreamScreen';
 import type { SignalingClient } from './src/lib/signaling';
 
-interface ActiveSession {
-  client: SignalingClient;
-  code: string;
-}
-
 export default function App() {
-  const [session, setSession] = useState<ActiveSession | null>(null);
+  const [client, setClient] = useState<SignalingClient | null>(null);
 
   return (
     <View style={styles.root}>
-      {session ? (
-        <StreamScreen
-          signalingClient={session.client}
-          pairingCode={session.code}
-          onDisconnect={() => setSession(null)}
-        />
+      {client ? (
+        <StreamScreen signalingClient={client} onDisconnect={() => setClient(null)} />
       ) : (
-        <PairScreen onPairSuccess={(client, code) => setSession({ client, code })} />
+        <PairScreen onPairSuccess={setClient} />
       )}
       <StatusBar style="light" />
     </View>
