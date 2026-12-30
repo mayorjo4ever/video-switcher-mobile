@@ -1,0 +1,60 @@
+name: iPhone app
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Two builds side by side: one is tried out on a simulated iPhone, the other
+  # is the file for real iPhones.
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [iphonesimulator, iphoneos]
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Check the turning of the picture
+        if: matrix.sdk == 'iphonesimulator'
+        run: |
+          swiftc -parse-as-library -o tilt-check modules/upright-video/ios/Tilt.swift .github/scripts/ios/tilt-check.swift
+          ./tilt-check
+      # ios/ is not committed: it is made from app.json each time.
+      - run: npx expo prebuild --platform ios --no-install
+      - name: Install the iPhone libraries
+        run: |
+          set -o pipefail
+          cd ios
+          pod install 2>&1 | tee ../pods.log || { echo "::error title=Pods::$(tail -25 ../pods.log | tr '\n' '|')"; exit 1; }
+      - name: Build
+        run: bash .github/scripts/ios/build.sh ${{ matrix.sdk }}
+      - name: Open and pair on a simulated iPhone
+        if: matrix.sdk == 'iphonesimulator'
+        run: bash .github/scripts/ios/check-app.sh build/Build/Products/Release-iphonesimulator/videoswitchermobile.app
+      # Not signed: Apple requires that to be done with the owner's own Apple ID.
+      - name: Pack the IPA
+        if: matrix.sdk == 'iphoneos'
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/videoswitchermobile.app Payload/
+          zip -qry video-switcher-camera.ipa Payload
+          echo "::notice title=IPA::$(du -h video-switcher-camera.ipa | cut -f1), $(lipo -archs Payload/videoswitchermobile.app/videoswitchermobile)"
+      - uses: actions/upload-artifact@v4
+        if: matrix.sdk == 'iphoneos'
+        with:
+          name: video-switcher-camera-iphone
+          path: video-switcher-camera.ipa
+          if-no-files-found: error

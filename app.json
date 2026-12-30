@@ -7,10 +7,13 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
+      "bundleIdentifier": "com.mayorjo4ever.videoswitchermobile",
+      "buildNumber": "1",
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Used to scan the desktop app's pairing code and stream your camera.",
-        "NSMicrophoneUsageDescription": "Used to stream audio alongside your camera to the desktop switcher."
+        "NSMicrophoneUsageDescription": "Used to stream audio alongside your camera to the desktop switcher.",
+        "NSLocalNetworkUsageDescription": "Used to send your camera to the desktop switcher on the same Wi-Fi."
       }
     },
     "android": {

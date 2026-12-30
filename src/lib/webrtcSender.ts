@@ -7,6 +7,7 @@ import {
 } from 'react-native-webrtc';
 import { setCameraLight } from './cameraLight';
 import { PairingRejectedError, SignalingClient, type SignalMessage } from './signaling';
+import { keepUpright, stopKeepingUpright } from './uprightVideo';
 
 export type ConnectionStatus =
   | 'starting'
@@ -99,6 +100,7 @@ export class WebRTCSender {
       }
       this.stream = stream;
       this.videoTrack = stream.getVideoTracks()[0] ?? null;
+      if (this.videoTrack) keepUpright(this.videoTrack as any);
       this.onLocalStream?.(stream);
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : String((err as any)?.message ?? err);
@@ -130,7 +132,7 @@ export class WebRTCSender {
 
   /**
    * Android takes the camera away while the app is in the background and does
-   * not give it back, which would leave a frozen picture on the desktop. Call
+   * not give it back, and iOS switches the light off. A lost camera would leave a frozen picture on the desktop. Call
    * this when the app returns to the foreground.
    */
   async restartCamera(): Promise<void> {
@@ -147,6 +149,7 @@ export class WebRTCSender {
         return;
       }
       this.videoTrack = track;
+      keepUpright(track as any);
       await this.videoSender?.replaceTrack(track);
       this.onLocalStream?.(fresh);
       if (this.lightOn) await setCameraLight(track.id, true);
@@ -168,6 +171,7 @@ export class WebRTCSender {
     if (this.finished) return;
     this.finished = true;
     this.clearTimers();
+    stopKeepingUpright();
     this.stream?.getTracks().forEach((t) => t.stop());
     this.videoTrack?.stop();
     this.stream = null;

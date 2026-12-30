@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, Button, Alert, ActivityIndicator } from 'react-native';
+import { StyleSheet, Text, View, Button, Alert, ActivityIndicator, Linking, Platform } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { SignalingClient } from '../lib/signaling';
+import { connectThroughPrompt } from '../lib/localNetworkPrompt';
+import { PairingRejectedError, SignalingClient } from '../lib/signaling';
 
 interface PairScreenProps {
   onPairSuccess: (client: SignalingClient) => void;
@@ -49,12 +50,22 @@ export const PairScreen: React.FC<PairScreenProps> = ({ onPairSuccess }) => {
       const client = new SignalingClient();
 
       // Resolves only after the desktop has accepted the code.
-      await client.connect(wsUrl, pairingCode);
+      await connectThroughPrompt(() => client.connect(wsUrl, pairingCode));
       onPairSuccess(client);
     } catch (err: any) {
       console.warn('[PairScreen] Connection error:', err);
       setLoading(false);
-      Alert.alert('Connection Error', err.message || 'Could not connect to desktop server');
+      const message = err.message || 'Could not connect to desktop server';
+      if (Platform.OS === 'ios' && !(err instanceof PairingRejectedError)) {
+        // iOS does not say whether this is why, and asks the person only once.
+        Alert.alert(
+          'Connection Error',
+          `${message}\n\nAlso check that Local Network is on for this app in Settings.`,
+          [{ text: 'Open Settings', onPress: () => Linking.openSettings() }, { text: 'OK' }],
+        );
+      } else {
+        Alert.alert('Connection Error', message);
+      }
       setScanned(false);
     }
   };
@@ -74,7 +85,12 @@ export const PairScreen: React.FC<PairScreenProps> = ({ onPairSuccess }) => {
         <Text style={{ textAlign: 'center', marginBottom: 20 }}>
           Camera access is required to scan the desktop QR code.
         </Text>
-        <Button onPress={requestPermission} title="Grant Camera Permission" />
+        {/* Once refused, the phone does not ask again. */}
+        {permission.canAskAgain ? (
+          <Button onPress={requestPermission} title="Grant Camera Permission" />
+        ) : (
+          <Button onPress={() => Linking.openSettings()} title="Open Settings" />
+        )}
       </View>
     );
   }
