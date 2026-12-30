@@ -132,8 +132,9 @@ export class WebRTCSender {
 
   /**
    * Android takes the camera away while the app is in the background and does
-   * not give it back, and iOS switches the light off. A lost camera would leave a frozen picture on the desktop. Call
-   * this when the app returns to the foreground.
+   * not give it back, which would leave a frozen picture on the desktop. iOS
+   * gives it back, but with the light off. Call this when the app returns to
+   * the foreground.
    */
   async restartCamera(): Promise<void> {
     if (!this.videoTrack || this.finished || this.restartingCamera) return;
