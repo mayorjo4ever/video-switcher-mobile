@@ -13,12 +13,19 @@ jobs:
   # Two builds side by side: one is tried out on a simulated iPhone, the other
   # is the file for real iPhones.
   build:
-    runs-on: macos-26
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 60
+    name: ${{ matrix.sdk }}
     strategy:
       fail-fast: false
       matrix:
-        sdk: [iphonesimulator, iphoneos]
+        include:
+          - sdk: iphonesimulator
+            machine: macos-26
+          # GitHub often has no free Apple silicon Mac, so the file people
+          # need is built on an Intel one.
+          - sdk: iphoneos
+            machine: macos-26-intel
     env:
       EXPO_NO_TELEMETRY: 1
     steps:
