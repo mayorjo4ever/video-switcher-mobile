@@ -4,7 +4,7 @@ interface CameraLightModule {
   setLight(trackId: string, on: boolean): Promise<void>;
 }
 
-/** From modules/camera-light. Android only. */
+/** From modules/camera-light. */
 const native = requireOptionalNativeModule<CameraLightModule>('CameraLight');
 
 export const canControlLight = native !== null;

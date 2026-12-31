@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, StyleSheet, Text, View, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { Alert, AppState, Platform, StyleSheet, Text, View, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
 import { RTCView, type MediaStream } from 'react-native-webrtc';
 import { canControlLight } from '../lib/cameraLight';
@@ -146,7 +146,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   statusBar: {
     position: 'absolute',
-    top: 48,
+    top: Platform.OS === 'ios' ? 64 : 48, // below the notch
     left: 16,
     flexDirection: 'row',
     alignItems: 'center',
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
   statusText: { color: '#fff', fontSize: 12, fontWeight: '600' },
   hintBanner: {
     position: 'absolute',
-    top: 100,
+    top: Platform.OS === 'ios' ? 112 : 100,
     left: 24,
     right: 24,
     backgroundColor: 'rgba(120,30,30,0.85)',
